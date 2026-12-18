@@ -523,10 +523,6 @@ namespace NuvioTpk
                 }
                 p.SetSource(new MediaUriSource(url));
                 p.Display = fazDisplay();
-                // NU7100 (Tizen 4.0): o painel apresenta a janela do app girada
-                // 180 graus. Gira a saida do player para compensar (so este TV).
-                try { p.DisplaySettings.Rotation = Rotation.Rotate180; }
-                catch (Exception e) { Log("rotacao 180 nao suportada: " + e.Message); }
                 p.DisplaySettings.Mode = PlayerDisplayMode.LetterBox;
                 Volatile.Write(ref preparando, 1);
                 try { await p.PrepareAsync(); }
