@@ -549,7 +549,101 @@ int tpk_gl_intervalo(int intervalo) {
   return tpkEgl.SwapInterval && tpkEgl.SwapInterval(dpy, swapZero ? 0 : intervalo) ? 0 : -1;
 }
 
+#ifdef NV_TPK40
+// CONTRA-FLIP (NU7100): depois da 1a volta do segundo plano o compositor passa
+// a mostrar a janela GL de cabeca para baixo (eixo vertical), e fica assim ate
+// reinstalar — reabrir nao desfaz. O plano do video nao e afetado. O
+// contra-flip e FIXO: cada quadro pronto e copiado para uma textura e
+// redesenhado invertido antes do swap do host. A 1a sessao apos instalar sai
+// de cabeca para baixo ate a primeira ida ao segundo plano; dai em diante fica
+// certa. Custo: 1 copia + 1 quad de tela cheia por quadro.
+static GLuint girTex, girProg;
+static int girW, girH;
+static GLuint girShader(GLenum tipo, const char *src) {
+  GLuint s = glCreateShader(tipo);
+  GLint ok = 0;
+  glShaderSource(s, 1, &src, NULL);
+  glCompileShader(s);
+  glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+  if (!ok) { glDeleteShader(s); return 0; }
+  return s;
+}
+static int girPreparar(void) {
+  static int falhou;
+  if (girProg) return 1;
+  if (falhou) return 0;
+  GLuint vs = girShader(GL_VERTEX_SHADER,
+    "attribute vec2 aPos; varying vec2 vUv;\n"
+    "void main(){ vUv = vec2(aPos.x, 1.0 - aPos.y);\n"
+    "  gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }\n");
+  GLuint fs = girShader(GL_FRAGMENT_SHADER,
+    "precision mediump float; uniform sampler2D uT; varying vec2 vUv;\n"
+    "void main(){ gl_FragColor = texture2D(uT, vUv); }\n");
+  GLint ok = 0;
+  if (vs && fs) {
+    girProg = glCreateProgram();
+    glAttachShader(girProg, vs); glAttachShader(girProg, fs);
+    glBindAttribLocation(girProg, 0, "aPos");
+    glLinkProgram(girProg);
+    glGetProgramiv(girProg, GL_LINK_STATUS, &ok);
+    if (!ok) { glDeleteProgram(girProg); girProg = 0; }
+  }
+  if (vs) glDeleteShader(vs);
+  if (fs) glDeleteShader(fs);
+  if (!girProg) { falhou = 1; nv_tpk40_etapa("fail girar-shader"); return 0; }
+  nv_tpk40_etapa("ok girar-shader");
+  return 1;
+}
+// Fio do app, contexto corrente, quadro completo no framebuffer 0.
+static void girarQuadro(void) {
+  GLint prog, tex, unidade, vbo, fbo, vp[4];
+  GLboolean blend, tesoura;
+  int w, h;
+  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &vbo);
+  if (!vbo) return;            // gfx ainda nao montou o quad (attrib 0 = 0..1)
+  if (!girPreparar()) return;
+  pthread_mutex_lock(&trava);
+  w = telaW; h = telaH;
+  pthread_mutex_unlock(&trava);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &unidade);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+  glGetIntegerv(GL_VIEWPORT, vp);
+  blend = glIsEnabled(GL_BLEND);
+  tesoura = glIsEnabled(GL_SCISSOR_TEST);
+  if (fbo) glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (!girTex) glGenTextures(1, &girTex);
+  glBindTexture(GL_TEXTURE_2D, girTex);
+  if (girW != w || girH != h) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    girW = w; girH = h;
+  }
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+  if (blend) glDisable(GL_BLEND);      // copia exata, alfa do furo incluso
+  if (tesoura) glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, w, h);
+  glUseProgram(girProg);
+  glUniform1i(glGetUniformLocation(girProg, "uT"), unidade - GL_TEXTURE0);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  // Devolve o estado que o gfx.c guarda em cache (progAtual, texAtual).
+  glUseProgram((GLuint)prog);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  if (blend) glEnable(GL_BLEND);
+  if (tesoura) glEnable(GL_SCISSOR_TEST);
+  if (fbo) glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+}
+#endif
+
 void tpk_gl_trocar(void) {
+#ifdef NV_TPK40
+  girarQuadro();
+#endif
   eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   appEsperaVez(1);
   eglMakeCurrent(dpy, sup, sup, ctx);

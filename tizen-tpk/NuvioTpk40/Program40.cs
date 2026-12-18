@@ -114,8 +114,6 @@ namespace NuvioTpk
         [DllImport("libecore_wayland.so.1")] static extern byte ecore_wl_window_keygrab_set(IntPtr win, string key, int mod, int notMod, int priority, int modo);
         [DllImport("libecore_wl2.so.1")] static extern IntPtr ecore_wl2_window_find(uint id);
         [DllImport("libecore_wl2.so.1")] static extern byte ecore_wl2_window_keygrab_set(IntPtr win, string key, int mod, int notMod, int priority, int modo);
-        [DllImport("libecore_wayland.so.1")] static extern void ecore_wl_window_rotation_set(IntPtr win, int rotation);
-        [DllImport("libecore_wl2.so.1")] static extern void ecore_wl2_window_rotation_set(IntPtr win, int rotation);
         // libc por NUMERO de syscall (a libc do Tizen 4/5 nao exporta
         // memfd_create como simbolo, so o dispatcher generico syscall()).
         [DllImport("libc.so.6", SetLastError = true, EntryPoint = "syscall")]
@@ -275,7 +273,7 @@ namespace NuvioTpk
             if (!rodando) return;
             // Aqui a TVGLApplication ja criou a janela GL. Uma tentativa por
             // backend, nunca por quadro; TOPMOST acompanha o foco da janela.
-            if (!teclasReservadas) { teclasReservadas = true; ReservaTeclasMidia(); GirarJanelas(180); }
+            if (!teclasReservadas) { teclasReservadas = true; ReservaTeclasMidia(); }
             int r = NvLib.Quadro();
             if (r < 0) { fim = true; return; }
             if (r > 0)
@@ -360,36 +358,6 @@ namespace NuvioTpk
                     }
                 }
                 catch (Exception e) { Etapa("note teclas " + backend + " indisponivel: " + e.GetType().Name + ": " + e.Message); }
-            }
-        }
-
-        // PROBE NU7100 (#flip): a TV apresenta a janela GL girada 180 ao voltar
-        // do segundo plano. Aqui so MEDIMOS se o window-manager honra a rotacao:
-        // ang=180 no arranque. Se a UI aparecer de cabeca para baixo ja em frio,
-        // a TV honra (passaremos a aplicar so no retorno); se nada mudar, ignora
-        // e vamos pelo giro em GL. Enumera como o keygrab (nao sabe separar a
-        // janela do video; o rastro diz quantas achou).
-        void GirarJanelas(int ang)
-        {
-            foreach (bool wl2 in new[] { false, true })
-            {
-                string backend = wl2 ? "ecore_wl2" : "ecore_wl";
-                try
-                {
-                    for (uint id = 0; id < 64; id++)
-                    {
-                        IntPtr w = wl2 ? ecore_wl2_window_find(id) : ecore_wl_window_find(id);
-                        if (w == IntPtr.Zero) continue;
-                        try
-                        {
-                            if (wl2) ecore_wl2_window_rotation_set(w, ang);
-                            else ecore_wl_window_rotation_set(w, ang);
-                            Etapa("note giro " + backend + " janela=" + w + " ang=" + ang);
-                        }
-                        catch (Exception e) { Etapa("note giro " + backend + " janela=" + w + " falhou: " + e.GetType().Name + ": " + e.Message); }
-                    }
-                }
-                catch (Exception e) { Etapa("note giro " + backend + " indisponivel: " + e.GetType().Name + ": " + e.Message); }
             }
         }
 
