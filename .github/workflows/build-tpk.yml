@@ -45,6 +45,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Local Secrets
+      - name: Write local.properties from secrets
+        run: |
+          cat > local.properties <<EOF
+          NUVIO_SUPABASE_URL=${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY=${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          TV_LOGIN_WEB_BASE_URL=${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+          TMDB_API_KEY=${{ secrets.TMDB_API_KEY }}
+          EOF
+
       # tools/tpk.sh compiles libnuvio.so inside a linux/arm/v5 container.
       - name: Enable ARM emulation for Docker
         uses: docker/setup-qemu-action@v3
