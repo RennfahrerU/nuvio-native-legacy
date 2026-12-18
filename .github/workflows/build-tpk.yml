@@ -44,7 +44,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
+        
       # Local Secrets
       - name: Write local.properties from secrets
         run: |
@@ -54,6 +54,9 @@ jobs:
           TV_LOGIN_WEB_BASE_URL=${{ secrets.TV_LOGIN_WEB_BASE_URL }}
           TMDB_API_KEY=${{ secrets.TMDB_API_KEY }}
           EOF
+
+      - name: debug longitudes
+        run: awk -F= '{print $1, length($2)}' local.properties
 
       # tools/tpk.sh compiles libnuvio.so inside a linux/arm/v5 container.
       - name: Enable ARM emulation for Docker
